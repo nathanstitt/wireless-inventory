@@ -21,15 +21,10 @@
 #include "scan-manager-struct.h"			// Scan Manager structure definitions 
 #include "scan-manager.h"	 			// Scan Manager API function definitions
 
-#define CreatorID 'ALLM'
-#define DBName "InventoryDB"
-#define DBType 'DATA'
 
-static LocalID               dbID;
-static DmOpenRef       	db;
-static UInt16			dbCard;
+DmOpenRef       	db;
 
-
+char msg[40];
 char ItemCode[16];
 
 /***********************************************************************
@@ -51,28 +46,25 @@ char ItemCode[16];
 
 #define MAX_RECORD_SIZE 100
 
-#define MAX_DB_REC_CODE 15
-#define MAX_DB_REC_DESC 65
-#define MAX_DB_REC_UM   10
-#define MAX_DB_REC_QTY  4
-typedef struct DBRecordType
-{
-	char	code[ MAX_DB_REC_CODE ];
-	char    desc[ MAX_DB_REC_DESC ];
-	char    um[ MAX_DB_REC_UM ];
-	Boolean valid;
-	UInt16 index;
-	Int16  qty;
-} DBRecordType;
+#define ourMinVersion           sysMakeROMVersion(3,0,0,sysROMStageRelease,0)
+
 #define SEPERATOR '|'
-typedef DBRecordType*	DBRecordTypePtr;
+typedef DBRecordType* DBRecordTypePtr;
+
 static DBRecordType CurrentRecord;
+
 
 FieldPtr InputField;
 FieldPtr QtyField;
 FormPtr Form;
 ListPtr ItemsList;
 
+
+extern NetSocketRef netSocket;
+char *CompressedWordsString;
+char *CompressedWords[ 255 ];
+UInt8 NumCompressedWords;
+MemHandle CompressedWordsMemHandle;
 void BlankFields( Boolean all );
 Boolean updateItemsList();
 
@@ -83,59 +75,10 @@ Boolean SaveRecord();
  *	Internal Functions
  *
  ***********************************************************************/
-static Err makeUpper(Char * outDstText, Char * inSrcText)
- {
-   // I assume outDstText is at least as big as inSrcText
-   UInt16 ioDstLength = StrLen(inSrcText);
-   Err err;
-
-   // convert string
-   err = TxtTransliterate (inSrcText, StrLen(inSrcText),
-     outDstText, &ioDstLength, translitOpUpperCase);
-
-   // terminate the converted string
-   if (!err)
-     outDstText[ioDstLength] = '\0';
-   return err;
- }
-
-void SB (void *ptr, int len) { // it means SwapBytes
-	char c;
-	int i;
-	i=len/2;
-	while (i) {
-
-		c=((char *)ptr)[i-1];
-		
-		((char *)ptr)[i-1]=((char *)ptr)[len-i];
-		
-		((char *)ptr)[len-i]=c;
-
-		i--;
-	}
-
-}
 
 
-static Char* GetField( FieldPtr field )
-{
-	Char *p = FldGetTextPtr(field);
-	return (p ? p : "");
-}
-
-// static Char* GetField( UInt16 fieldID)
-// {
-// 	FieldPtr	fld;
-// 	UInt16		obj;
-// 	Char		*p;
-	
-// 	obj = FrmGetObjectIndex(Form, fieldID);
-// 	fld = (FieldPtr)FrmGetObjectPtr(Form, obj);
-// 	p = FldGetTextPtr(fld);
-// 	return (p ? p : "");
-// }
-
-char * SearchCode(){
+char *
+SearchCode(){
 	char *code = GetField( InputField );
 	makeUpper( ItemCode, code );
 	return ItemCode;
@@ -143,99 +86,56 @@ char * SearchCode(){
 
 
 
-
-
-static FieldPtr SetField(  UInt16 fieldID, MemPtr str)
-{
-
-	UInt16		obj;
-	FieldPtr	fld;
-	CharPtr		p;
-	VoidHand	h;
-	
-	
- 
-	obj = FrmGetObjectIndex(Form, fieldID);
-	fld = (FieldPtr)FrmGetObjectPtr( Form, obj);
-	h = (VoidHand)FldGetTextHandle(fld);
-	if (h == NULL)
-	{
-		h = MemHandleNew (FldGetMaxChars(fld)+1);
-		ErrFatalDisplayIf(!h, "No Memory");
-	}
-	
-	p = (CharPtr)MemHandleLock(h);
-	StrCopy(p, str);
-	MemHandleUnlock(h);
-	
-	FldSetTextHandle(fld, (Handle)h);
-
-	FrmDrawForm( Form );
-	return fld;
-}
-
-
-
-
 static Boolean SelectRecord( UInt16 index, Boolean set_input )
 {
 	MemHandle recH;
-	char *rec;
+	char *rec, *begin;
 	char qty[5];
-// 	char msg[50];
 	SaveRecord();
 
 	if ( ( recH = (MemHandle)DmQueryRecord(db, index) ) ) {
-		rec = MemHandleLock ( recH );
-		
-		//		StrNCopy( (char*)&CurrentRecord.qty, rec, 2 );
-		((char*)&CurrentRecord.qty)[0] = rec[0];
-		((char*)&CurrentRecord.qty)[1] = rec[1];
-// 		StrPrintF( msg, "%s %i %i %i","Read Qty: ", CurrentRecord.qty, rec[0], rec[1] );
-// 		ErrDisplay( msg );
-
-		//	SB( &CurrentRecord.qty, 2 );
-
-		rec+=2;
-		StrNCopy( CurrentRecord.code, rec, MAX_DB_REC_CODE );
-		rec+=StrLen( CurrentRecord.code )+1;
-		
-		StrNCopy( CurrentRecord.desc, rec, MAX_DB_REC_DESC );
-		rec+=StrLen( CurrentRecord.desc )+1;
-		
-		StrNCopy( CurrentRecord.um, rec, MAX_DB_REC_UM );
+		rec = ( begin = MemHandleLock ( recH ) )+2;
 
 		CurrentRecord.index=index;
+
+		StrNCopy( CurrentRecord.code, rec, MAX_DB_REC_CODE );
+		rec+=StrLen( CurrentRecord.code )+1;
+		StrNCopy( CurrentRecord.um, rec, MAX_DB_REC_UM );
+
+		if ( network_capable() ){
+			SetRecordFromNet( &CurrentRecord, index );
+		} else {
+			((char*)&CurrentRecord.qty)[0] = begin[0];
+			((char*)&CurrentRecord.qty)[1] = begin[1];
+			rec+=StrLen( CurrentRecord.um )+1;
+
+			StrNCopy( CurrentRecord.desc, rec, MAX_DB_REC_DESC );
+		}
 
 		MemHandleUnlock( recH );
 		DmReleaseRecord(db, index, false);
 
-
 		SetField( ItemUMField, CurrentRecord.um );
 		SetField( ItemCodeField, CurrentRecord.code );
 		SetField( ItemDescField, CurrentRecord.desc );
+
 		if ( CurrentRecord.qty ){
 			StrIToA(qty,CurrentRecord.qty);
 			SetField( ItemQtyField,qty );
 		} else {
 			SetField( ItemQtyField,"" );
 		}
-
-
 		if ( set_input ){
 			SetField( ItemInputField, CurrentRecord.code );
 		}
 
 		CurrentRecord.valid=true;
 
-		FldSetDirty( QtyField, false );	
-
-		LstSetSelection( ItemsList, CurrentRecord.index );
-
+		FldSetDirty( QtyField, false );
+			
 		return true;
 	} else {
 		ErrAlert( DmGetLastErr() );
-		// 		ErrDisplay( "Unable to seek to record that I JUST READ!" );
 		return false;
 	}
 }
@@ -243,11 +143,8 @@ static Boolean SelectRecord( UInt16 index, Boolean set_input )
 
  static void ListDrawFunc(UInt index, RectanglePtr bounds, CharPtr *data)
  {
-
  	MemHandle		recH;
 	char *rec;
-// 	FormPtr     frm = FrmGetActiveForm();
-// 	ListPtr     list = FrmGetObjectPtr(frm, FrmGetObjectIndex(frm, ListBoxCtrl ));
  	if ( ( recH = (MemHandle)DmQueryRecord(db, index) ) ) {
 		rec=MemHandleLock ( recH );
 		if ( rec ){
@@ -262,12 +159,11 @@ static Boolean SelectRecord( UInt16 index, Boolean set_input )
 
 static Boolean
 FindRecord( char *code ){
-// 	char 		 msg[50];
-	char 		*rec;
+	char 		*rec=0;
 	MemHandle 	 recH;
 	UInt16 		 mid = 0;
 	UInt16 		 btm = 0;
-	UInt16 		 max = DmNumRecords(db);
+	UInt16 		 max = DmNumRecords(db)-1;
 	UInt16 		 top = max;
 	Boolean 	 cont = true;
 	Boolean          ret  = false;
@@ -301,8 +197,8 @@ FindRecord( char *code ){
 		if ( top < btm ){
 			cont = false;
 		}
-//      		StrPrintF( msg, "%i %i %i %i %s", btm, mid, top, res, rec );
-//      		ErrDisplay( msg );
+//       		StrPrintF( msg, "%i %i %i %i %s", btm, mid, top, res, rec+2 );
+//       		ErrDisplay( msg );
 
 	}
 	if ( ret ){
@@ -313,13 +209,6 @@ FindRecord( char *code ){
 	}
 	return ret;
 }
-
-
-
-
-
-
-
 
 
 
@@ -397,42 +286,32 @@ Boolean OnDecoderData( Int16 extendedDataLength, Boolean extend )
 Boolean SaveRecord(){
 	void* recPtr;
 	Err err;
-	char *new_qty = GetField( QtyField );
+	char *qty_str =  GetField( QtyField );
+	Int16 new_qty = StrAToI( qty_str );
 	MemHandle rec;
 
-// 	char msg[50];
-
-
-
-//  	if ( ! FldDirty( QtyField ) )
-//  		ErrDisplay( "not dirty" );
-
-  	if ( ! new_qty || StrLen( new_qty ) < 1 ) // || ! FldDirty( QtyField ) )
+  	if ( ! qty_str || StrLen( qty_str ) < 1 ) // || ! FldDirty( QtyField ) )
   		return false;
 
-	rec = DmGetRecord( db, CurrentRecord.index );
-	
-	if ( ! rec )
-		return false;
-	if(!rec)
-		return false;
+	if ( new_qty !=  CurrentRecord.qty ){
+		CurrentRecord.qty=new_qty;
+		if ( network_capable() ){
+			SendQty( CurrentRecord.index, new_qty );
+		} else {
 
-	recPtr = MemHandleLock(rec);
-
-	CurrentRecord.qty=StrAToI( new_qty );
-
-// 	StrPrintF( msg, "%i %s", CurrentRecord.qty, new_qty );
-// 	ErrDisplay( msg );
-
-//	SB( &(CurrentRecord.qty), 2 );
-
-	err = DmWrite( recPtr, 0, &(CurrentRecord.qty) , 2 );
-	if ( err != errNone ){
-		ErrAlert( err );
+			rec = DmGetRecord( db, CurrentRecord.index );
+			if ( ! rec )
+				return false;
+			recPtr = MemHandleLock(rec);
+			err = DmWrite( recPtr, 0, &(CurrentRecord.qty) , 2 );
+			if ( err != errNone ){
+				ErrAlert( err );
+			}
+			MemHandleUnlock(rec);
+			DmReleaseRecord(db, CurrentRecord.index, false);
+		}
 	}
 
-	MemHandleUnlock(rec);
-	DmReleaseRecord(db, CurrentRecord.index, false);
 	return true;
 }
 
@@ -533,6 +412,8 @@ void BlankFields( Boolean all ){
 	FrmSetFocus(  FrmGetActiveForm() ,
 		      FrmGetObjectIndex( FrmGetActiveForm(), ItemInputField ) );
 }
+
+
 /***********************************************************************
  *
  * FUNCTION:    MainFormHandleEvent
@@ -552,9 +433,8 @@ void BlankFields( Boolean all ){
 static Boolean MainFormHandleEvent(EventPtr event)
 {
 	Boolean 	handled = false;
-	char name[15];
-	Int16 index;
 
+	Int16 index;
 	if ( event->eType == ctlSelectEvent) {
 		handled=true;
 		switch ( event->data.ctlSelect.controlID ){
@@ -578,9 +458,9 @@ static Boolean MainFormHandleEvent(EventPtr event)
 		if ( OnDecoderData( (Int16)(((ScanEventPtr)event)->scanData.scanGen.data2 ), 
 				    ((ScanEventPtr)event)->scanData.scanGen.data1 & EXTENDED_DATA_FLAG) ){
 			FindItem();
-// 			if ( CurrentRecord.valid ){
-// 				IncrementQty();
-// 			}
+ 			if ( CurrentRecord.valid ){
+ 				IncrementQty();
+ 			}
 		}
 	} else if ( event->eType == keyDownEvent ) {
 		index = FrmGetFocus( Form );
@@ -606,16 +486,16 @@ static Boolean MainFormHandleEvent(EventPtr event)
 		QtyField = (FieldPtr)FrmGetObjectPtr(Form, FrmGetObjectIndex( Form, ItemQtyField ) );
 
   		ItemsList = FrmGetObjectPtr(Form,FrmGetObjectIndex(Form, ListBoxCtrl ));
+ 
   		LstSetListChoices(ItemsList, NULL, DmNumRecords(db) );
   		LstSetDrawFunction(ItemsList, (ListDrawDataFuncPtr)ListDrawFunc );
 		FrmDrawForm( Form );
 
-		DlkGetSyncInfo( NULL,NULL,NULL,name,NULL,NULL );
-		FrmCopyLabel( Form, DevIdLabel, name );
+		DlkGetSyncInfo( NULL,NULL,NULL,msg,NULL,NULL );
+		FrmCopyLabel( Form, DevIdLabel, msg );
 
 		handled = true;
 	}
-	
 	return handled;
 }
 
@@ -667,6 +547,27 @@ static Boolean AppHandleEvent(EventType* pEvent)
 	return handled;
 }
 
+void
+initBarcodeScanner(){
+	Err error;
+	// Now, open the scan manager library	
+	error = ScanOpenDecoder();
+	if (!error) {
+		// Set decoder parameters we care about...
+		ScanCmdScanEnable(); 				// enable scanning
+		ScanSetTriggeringModes( HOST ); 	// allow software-triggered scans (from our Scan button)
+		ScanSetBarcodeEnabled( barUPCA, true ); 	// Enable any barcodes to be scanned
+		ScanSetBarcodeEnabled( barUPCE, true );
+		ScanSetBarcodeEnabled( barUPCE1, true );
+		ScanSetBarcodeEnabled( barEAN13, true );
+		ScanSetBarcodeEnabled( barEAN8, true );
+		ScanSetBarcodeEnabled( barBOOKLAND_EAN, true);
+		ScanSetBarcodeEnabled( barCOUPON, true);
+		ScanSetBarcodeEnabled( barPDF417, true);
+	}
+}
+
+
 
 /***********************************************************************
  *
@@ -684,55 +585,21 @@ static Boolean AppHandleEvent(EventType* pEvent)
  ***********************************************************************/
 static Err AppStart(void)
 {
-	Err error;
+
+	// Make sure we're running on Symbol hardware before attempting to 
+	// open the decoder or netlib
+	if ( ScanIsPalmSymbolUnit() ) {
+		initBarcodeScanner();
+	}
+	initNetwork();
+
+	db=initDB();
 
 	FrmGotoForm(MainForm);
 
-	// Make sure we're running on Symbol hardware before attempting to 
-	// open the decoder or call any other Scan Manager functions.
-	if (ScanIsPalmSymbolUnit())
-	{
-		// Now, open the scan manager library	
-		error = ScanOpenDecoder();
-
-		if (!error)
-		{
-			// Set decoder parameters we care about...
-			ScanCmdScanEnable(); 				// enable scanning
-			ScanSetTriggeringModes( HOST ); 	// allow software-triggered scans (from our Scan button)
-			ScanSetBarcodeEnabled( barUPCA, true ); 	// Enable any barcodes to be scanned
-			ScanSetBarcodeEnabled( barUPCE, true );
-			ScanSetBarcodeEnabled( barUPCE1, true );
-			ScanSetBarcodeEnabled( barEAN13, true );
-			ScanSetBarcodeEnabled( barEAN8, true );
-			ScanSetBarcodeEnabled( barBOOKLAND_EAN, true);
-			ScanSetBarcodeEnabled( barCOUPON, true);
-			ScanSetBarcodeEnabled( barPDF417, true);
-
-			// We've set our parameters...
-			// Now call "ScanCmdSendParams" to send them to the decoder
-			//			ScanCmdSendParams( No_Beep); 
-		}
-	}
-
-
-	if ( ( db = DmOpenDatabaseByTypeCreator(DBType, CreatorID, dmModeReadWrite | dmModeShowSecret) ) ) {
-		DmOpenDatabaseInfo( db, &dbID, NULL, NULL, &dbCard, NULL);
-		
-	} else {
-
-		/* create DB */		
-		if ( ( error = DmCreateDatabase(0, DBName, CreatorID, DBType, false) ) )
-			return error;
-
-		if (!(db = DmOpenDatabaseByTypeCreator(DBType, CreatorID, dmModeReadWrite | dmModeShowSecret)))
-			return dmErrCantOpen;
-
-		// Set the backup bit.  This is to aid syncs with non Palm software.
-	}
-
 	CurrentRecord.valid = false;
 	CurrentRecord.index = 0;
+
 	return errNone;
 }
 
@@ -761,6 +628,7 @@ static void AppStop(void)
 		ScanCmdScanDisable(); 			
 		ScanCloseDecoder(); 	
 	}
+	stopNetwork();
 	DmCloseDatabase(db);
 }
 
@@ -801,17 +669,16 @@ static void AppEventLoop(void)
 				continue;
 			} else if ( 11 == key || 12 == key ){
 				UInt16 indx=CurrentRecord.index;
-				if ( 12==key && indx < DmNumRecords(db) ) {
+				if ( 12==key && indx < DmNumRecords(db)-1 ) {
 					indx+=1;
 				} else if ( indx) {
 					indx-=1;
 				}
 				SelectRecord( indx,true );
-			} 
+				LstSetSelection( ItemsList, indx );
+			}
 			// 11 up 12 down
-//    			StrIToA( keyval , key );
-//    			ErrDisplay( keyval );
-// 			continue;
+
 		}
 		
 		if (SysHandleEvent(&event))
@@ -846,7 +713,11 @@ static void AppEventLoop(void)
  ***********************************************************************/
 UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags)
 {
-	Err error = errNone;
+
+	Err error;
+
+	error = RomVersionCompatible (ourMinVersion, launchFlags);
+	if (error) return (error);
 
 	switch (cmd) {
 		case sysAppLaunchCmdNormalLaunch:

@@ -15,14 +15,29 @@
 #ifndef _UTILS_H_
 #define _UTILS_H_
 
+
+#define kPalmOS10Version        sysMakeROMVersion(1,0,0,sysROMStageRelease,0)
+
+#include "inventory.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-MemPtr GetObjectPtr (UInt16 objectID);
-void SetFieldText( UInt16 nFieldID, const Char *  pSrcText, Int16 nMaxSize, Boolean bRedraw );
-void FreeFieldHandle( Int16 ID );
-//Boolean ScanGetBarTypeStr( UInt8 barType, Char *  pszBarType, UInt16 nStrLen );
+	MemPtr GetObjectPtr (UInt16 objectID);
+	Err makeUpper(Char * outDstText, Char * inSrcText);
+	Err RomVersionCompatible(UInt32 requiredVersion, UInt16 launchFlags);
+	Char* GetField( FieldPtr field );
+	FieldPtr SetField(  UInt16 fieldID, MemPtr str);
+	void ShowResult( char *str, Err error);
+	void initBarcodeScanner();
+	void initNetwork();
+	void stopNetwork();
+	DmOpenRef initDB();
+	Boolean inline network_capable();
+	UInt16 GetQty( UInt16 index );
+	Boolean SendQty( UInt16 index, UInt16 qty );
+	Boolean SetRecordFromNet( DBRecordType *rec, UInt16 index );
 
 #ifdef __cplusplus
 }

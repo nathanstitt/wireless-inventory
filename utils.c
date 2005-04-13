@@ -20,15 +20,34 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+#include <PalmOS.h>
+#include <StringMgr.h>
+#include <PalmTypes.h>
+#include <PalmCompatibility.h>
+#include <DLServer.h>
+#include <SysEvtMgr.h>
 
-#include "PalmOS.h"
 #include "utils.h"
 #include "inventory.h"
 #include "scan-manager-defs.h"
 
+	extern FormPtr Form;
+	extern UInt8 NumCompressedWords;
+	extern MemHandle CompressedWordsMemHandle;
+	extern MemHandle CompressedWordsMemHandle;
+	extern char *CompressedWordsString;
+	extern char *CompressedWords[ 255 ];
+	extern char *DeviceName;
 #ifdef __cplusplus
 }
 #endif
+
+extern char msg[40];
+static Boolean network_=false;
+static UInt16 NetRefnum;
+static NetSocketRef netSocket;
+static Err error;
+
 /***********************************************************************
  *
  * FUNCTION:    GetObjectPtr
@@ -51,212 +70,421 @@ MemPtr GetObjectPtr (UInt16 objectID)
 		return NULL;
 }
 
-/***********************************************************************
- *
- * FUNCTION:    SetFieldText
- *
- * DESCRIPTION:Perform all necessary actions to set a Field control's
- *					text and redraw, if necesary.  Allocates a text handle.
- *              
- *
- * PARAMETERS: nFieldID(in) - The resource ID of the field.
- *					pSrcText(in) - The text to copy into field.
- *					nMaxSize(in) - Max size that the field can grow.
- *					bRedraw(in)  - Should the text be redrawn now? 
- *
- * RETURNED:   None
- *
- ***********************************************************************/
-void SetFieldText( UInt16 nFieldID, const Char *  pSrcText, Int16 nMaxSize, Boolean bRedraw )
+Char* GetField( FieldPtr field )
 {
-	MemHandle hFieldText;
-	Char *   pFieldText;
-	FieldPtr pField;
-
-	pField = (FieldPtr)GetObjectPtr( nFieldID );
-	if( !pField )
-		return;
-		
-	hFieldText = FldGetTextHandle( pField );
-	if( !hFieldText )
-		hFieldText = MemHandleNew( nMaxSize );
-
-	// If already allocated, make sure it can handle nMaxSize already.
-	// If not, realloc that buffer
-	else
-	{
-		UInt32 curSize = MemHandleSize( hFieldText );
-		if( curSize < nMaxSize )
-			MemHandleResize(hFieldText, nMaxSize ) ;
-	}
-
-	if( hFieldText )
-	{
-		Int16 len = StrLen(pSrcText);
-		
-		pFieldText = (Char * )MemHandleLock( hFieldText );
-		
-		if (len > nMaxSize)
-		{
-			StrNCopy( pFieldText, pSrcText, nMaxSize-1);
-			pFieldText[nMaxSize-1] = '\0';
-		}
-		else
-			StrCopy( pFieldText, pSrcText );
-			
-		MemHandleUnlock( hFieldText );
-
- 		FldSetTextHandle( pField, (MemHandle)hFieldText );
-		FldSetTextAllocatedSize( pField, nMaxSize );
-		
-		FldSetMaxChars( pField, nMaxSize-1);
-
-		FldRecalculateField( pField, true );
-		if( bRedraw )
-			FldDrawField( pField );
-	}
+	Char *p = FldGetTextPtr(field);
+	return (p ? p : "");
 }
 
-/***********************************************************************
- *
- * FUNCTION:    FreeFieldHandle
- *
- * DESCRIPTION: Free text handle for field
- *
- * PARAMETERS:  field id
- *
- * RETURNED:    nothing
- *
- ***********************************************************************/
-void FreeFieldHandle( Int16 ID )
+FieldPtr SetField(  UInt16 fieldID, MemPtr str)
 {
-	FieldPtr pField;
-	MemHandle handle;
+
+	UInt16		obj;
+	FieldPtr	fld;
+	CharPtr		p;
+	VoidHand	h;
 	
-	pField = (FieldPtr)GetObjectPtr( ID );
-	handle = FldGetTextHandle( pField );
-	if (handle)
+	obj = FrmGetObjectIndex( Form, fieldID);
+	fld = (FieldPtr)FrmGetObjectPtr( Form, obj);
+	h = (VoidHand)FldGetTextHandle(fld);
+	if (h == NULL)
 	{
-		FldSetTextHandle( pField, 0 );
-		MemHandleFree( handle );
+		h = MemHandleNew (FldGetMaxChars(fld)+1);
+		ErrFatalDisplayIf(!h, "No Memory");
 	}
+	
+	p = (CharPtr)MemHandleLock(h);
+	StrCopy(p, str);
+	MemHandleUnlock(h);
+	
+	FldSetTextHandle(fld, (Handle)h);
+
+	FrmDrawForm( Form );
+	return fld;
 }
 
-/***********************************************************************
- *
- * FUNCTION:    ScanGetBarTypeStr
- *
- * DESCRIPTION: Converts a barType value (a byte) into a string, using 
- * 				 the defined barcode type values from ScanMgrDef.h.
- *
- * PARAMETERS:  barType(in) - The type of barcode.
- *					 pszBarType(out) - Pointer to storage that will be filled 
- * 										 in with the barcode type string.
- *              nStrLen(in) - Max length of pszBarType string.
- *
- * RETURNED:    Boolean - true = success. false otherwise.
- *
- ***********************************************************************/
-//Boolean ScanGetBarTypeStr( UInt8 barType, Char *  pszBarType, UInt16 nStrLen )
-//{
-//	Boolean bResult = true;
-//	switch (barType)
-//	{
-//		case BCTYPE_NOT_APPLICABLE: // 0x00
-//			SysCopyStringResource( pszBarType, BCTypeNotApplicableString);
-//			break;	
-//		case BCTYPE_CODE39: // 0x01
-//			SysCopyStringResource( pszBarType, BCTypeCode39String);
-//			break;	
-//		case BCTYPE_CODABAR: // 0x02
-//			SysCopyStringResource( pszBarType, BCTypeCodabarString);
-//			break;	
-//		case BCTYPE_CODE128: // 0x03
-//			SysCopyStringResource( pszBarType, BCTypeCode128String);
-//			break;	
-//		case BCTYPE_D2OF5: // 0x04
-//			SysCopyStringResource( pszBarType, BCTypeDiscrete2Of5String);
-//			break;	
-//		case BCTYPE_IATA2OF5: // 0x05
-//			SysCopyStringResource( pszBarType, BCTypeIATA2of5String);
-//			break;	
-//		case BCTYPE_I2OF5: // 0x06
-//			SysCopyStringResource( pszBarType, BCTypeInterleaved2Of5String);
-//			break;	
-//		case BCTYPE_CODE93: // 0x07
-//			SysCopyStringResource( pszBarType, BCTypeCode93String);
-//			break;	
-//		case BCTYPE_UPCA: // 0x08
-//			SysCopyStringResource( pszBarType, BCTypeUPCAString);
-//			break;	
-//		case BCTYPE_UPCE0: // 0x09
-//			SysCopyStringResource( pszBarType, BCTypeUPCEOString);
-//			break;	
-//		case BCTYPE_EAN8: // 0x0A
-//			SysCopyStringResource( pszBarType, BCTypeEAN8String);
-//			break;	
-//		case BCTYPE_EAN13: // 0x0B
-//			SysCopyStringResource( pszBarType, BCTypeEAN13String);
-//			break;	
-//		case BCTYPE_MSI_PLESSEY: // 0x0E
-//			SysCopyStringResource( pszBarType, BCTypeMSIPlesseyString);
-//			break;	
-//		case BCTYPE_EAN128: // 0x0F
-//			SysCopyStringResource( pszBarType, BCTypeEAN128String);
-//			break;	
-//		case BCTYPE_UPCE1:  // 0x10
-//			SysCopyStringResource( pszBarType, BCTypeUPCE1String);
-//			break;	
-//		case BCTYPE_PDF417: // 0x11
-//			SysCopyStringResource( pszBarType, BCTypePDF417String);
-//			break;	
-////		case BCTYPE_CODE39_FULL_ASCII: // 0x13
-////			SysCopyStringResource( pszBarType, BCTypeNotApplicableString);
-////			break;	
-//		case BCTYPE_TRIOPTIC_CODE39: // 0x15
-//			SysCopyStringResource( pszBarType, BCTypeTriopticCode39String);
-//			break;	
-//		case BCTYPE_BOOKLAND_EAN: // 0x16
-//			SysCopyStringResource( pszBarType, BCTypeBooklandEANString);
-//			break;	
-//		case BCTYPE_COUPON_CODE: // 0x17
-//			SysCopyStringResource( pszBarType, BCTypeCouponCodeString);
-//			break;	
-//		case BCTYPE_UPCA_2SUPPLEMENTALS: // 0x48
-//			SysCopyStringResource( pszBarType, BCTypeUPCA2SuppsString);
-//			break;	
-//		case BCTYPE_UPCE0_2SUPPLEMENTALS: // 0x49
-//			SysCopyStringResource( pszBarType, BCTypeUPCEO2SuppsString);
-//			break;	
-//		case BCTYPE_EAN8_2SUPPLEMENTALS:  // 0x4A
-//			SysCopyStringResource( pszBarType, BCTypeEAN82SuppsString);
-//			break;	
-//		case BCTYPE_EAN13_2SUPPLEMENTALS: // 0x4B
-//			SysCopyStringResource( pszBarType, BCTypeEAN132SuppsString);
-//			break;	
-//		case BCTYPE_UPCE1_2SUPPLEMENTALS: // 0x50
-//			SysCopyStringResource( pszBarType, BCTypeUPCE12SuppsString);
-//			break;	
-//		case BCTYPE_EAN8_5SUPPLEMENTALS:  // 0x8A
-//			SysCopyStringResource( pszBarType, BCTypeEAN85SuppsString);
-//			break;	
-//		case BCTYPE_EAN13_5SUPPLEMENTALS: // 0x8B
-//			SysCopyStringResource( pszBarType, BCTypeEAN135SuppsString);
-//			break;	
-//		case BCTYPE_UPCA_5SUPPLEMENTALS:  // 0x88
-//			SysCopyStringResource( pszBarType, BCTypeUPCA5SuppsString);
-//			break;	
-//		case BCTYPE_UPCE0_5SUPPLEMENTALS: // 0x89
-//			SysCopyStringResource( pszBarType, BCTypeUPCEO5SuppsString);
-//			break;	
-//		case BCTYPE_UPCE1_5SUPPLEMENTALS: // 0x90
-//			SysCopyStringResource( pszBarType, BCTypeUPCE15SuppsString);
-//			break;	
-//		default: 
-//			StrCopy(pszBarType,"UNKNOWN");	
-//			bResult = false;
-//			break;
-//	}		
-//	return bResult;
-//}
 
+
+Err makeUpper(Char * outDstText, Char * inSrcText)
+{
+	// I assume outDstText is at least as big as inSrcText
+	UInt16 ioDstLength = StrLen(inSrcText);
+	Err err;
+	// convert string
+	err = TxtTransliterate (inSrcText, StrLen(inSrcText),
+				outDstText, &ioDstLength, translitOpUpperCase);
+	// terminate the converted string
+	if (!err)
+		outDstText[ioDstLength] = '\0';
+	return err;
+}
+
+
+Err RomVersionCompatible(UInt32 requiredVersion, UInt16 launchFlags)
+{
+   UInt32 romVersion;
+
+   // See if we're on in minimum required version of the ROM or later.
+   FtrGet(sysFtrCreator, sysFtrNumROMVersion, &romVersion);
+   if (romVersion < requiredVersion) {
+      if ((launchFlags & (sysAppLaunchFlagNewGlobals | sysAppLaunchFlagUIApp)) ==
+          (sysAppLaunchFlagNewGlobals | sysAppLaunchFlagUIApp)) {
+         FrmAlert (RomIncompatibleAlert);
+        
+         // Palm OS 1.0 will continuously relaunch this app unless we switch to 
+         // another safe one.
+         if (romVersion <= kPalmOS10Version) {
+            AppLaunchWithCommand(sysFileCDefaultApp, sysAppLaunchCmdNormalLaunch, NULL);
+         }
+      }
+        
+      return sysErrRomIncompatible;
+   }
+
+   return errNone;
+}
+
+
+#define GeneralAlert                              1201
+
+
+
+Boolean
+RefreshNetwork (Boolean reconnectIfDown ) {
+
+	UInt16		ifErrs	= 0;
+	Boolean	allUp		= false;
+	Boolean	isConn		= false;
+
+	// check the status of the connection, and bring it up if 
+	// reconnectIfDown is true. allUp will contain the
+	// connection status.
+	error = NetLibConnectionRefresh ( NetRefnum, reconnectIfDown, &allUp, &ifErrs );
+													
+	if ( error != 0 )
+	{
+		ErrDisplay("Refresh Network Failed");
+	}
+	else if ( ifErrs != 0 )
+	{
+		StrPrintF (msg, "Refresh Network Err: x%x",ifErrs);
+		ErrDisplay(msg);
+	}
+	else
+		isConn = allUp;
+	
+	return isConn;
+			
+}	
+
+Boolean
+inline is_err( ret ){
+	if ( 0 == ret ){
+		ErrDisplay("lost connection");
+		return true;
+	} else if ( -1 == ret ){
+		switch ( error ){
+		case netErrTimeout:
+			ErrDisplay("Network Timed Out");
+			break;
+		case netErrNotOpen:
+			ErrDisplay("Conn not open");
+			break;
+		case netErrParamErr:
+			ErrDisplay("Conn param error");
+			break;
+		case netErrSocketNotOpen:
+			ErrDisplay("Conn socket not open");
+			break;
+		case netErrWouldBlock:
+			ErrDisplay("Would Block");
+			break;
+		case netErrUserCancel:
+			ErrDisplay("Op canceled by user");
+			break;
+		default:
+			ErrDisplay("Unkown");
+		}
+		return true;
+	}
+	return false;
+}
+
+Boolean
+SetRecordFromNet( DBRecordType *rec, UInt16 index ){
+	UInt16 ret=0;
+	UInt16 sent=0;
+
+	if ( ! RefreshNetwork( true ) ){
+		return 0;
+	}
+	sent=NetLibSend ( NetRefnum, netSocket, &index, 2, 0, 0, 0, -1, &error );
+	if ( -1 == sent ){
+		ErrAlert( error );
+		return false;
+	}
+	if ( ! sent ) {
+		ErrDisplay("lost connection");
+		return false;
+	}
+	if ( sent != 2 ){
+		ErrDisplay("didn't send all");
+	}
+	if ( is_err(  NetLibReceive( NetRefnum, netSocket, &(rec->qty), 2, 0, 0, 0, 3, &error ) ) ){
+		return false;
+	}
+	if ( is_err( NetLibReceive( NetRefnum, netSocket, &(rec->desc), MAX_DB_REC_DESC, 0, 0, 0, 3, &error ) ) ){
+		return false;
+	}
+	return ret;
+}
+
+
+
+Boolean
+SendQty( UInt16 index, UInt16 qty ){
+	char m[5];
+	Int16 sent=0;
+	if ( ! network_capable() ) {
+		return false;
+	}
+	if ( ! RefreshNetwork( true ) ){
+		return false;
+	}
+	MemMove( &m[0], &index, 2 );
+	MemMove( &m[2], &qty, 2 );
+	m[4]='\n';
+	sent=NetLibSend ( NetRefnum, netSocket, &m, 4, 0, 0, 0, -1, &error );
+	return ( 5 == sent );
+}
+
+
+
+
+DmOpenRef
+initDB(){
+	DmOpenRef db;
+	LocalID dbID;
+	UInt16	dbCard;
+
+	if ( ( db = DmOpenDatabaseByTypeCreator(DBType, CreatorID, dmModeReadWrite | dmModeShowSecret) ) ) {
+		DmOpenDatabaseInfo( db, &dbID, NULL, NULL, &dbCard, NULL);
+	} else {
+		/* create DB */		
+		if ( ( error = DmCreateDatabase(0, DBName, CreatorID, DBType, false) ) )
+			ErrAlert( error );
+
+		if (!(db = DmOpenDatabaseByTypeCreator(DBType, CreatorID, dmModeReadWrite | dmModeShowSecret)))
+			ErrAlert( dmErrCantOpen );
+	}
+	return db;
+}
+
+Boolean
+inline network_capable(){
+	return network_;
+}
+
+void stopNetwork(){
+	if ( network_capable() ) {
+		if ( -1 == NetLibSocketClose( NetRefnum, // Network Library
+					       netSocket,       // Socket reference
+					       -1,           // Timeout
+					       &error        // Error result
+					       )
+		     ){
+			ErrAlert( error );
+		}
+		NetLibClose(NetRefnum, false);
+	}
+	network_=false;
+}
+
+
+Boolean CheckForNetwork ( void ) {
+	UInt16 ifErrs;
+
+	error = SysLibFind( "Net.lib", &NetRefnum );
+	if (error) {
+		return false;
+	}
+		
+	error = NetLibOpen( NetRefnum, &ifErrs );
+	if ( error == netErrAlreadyOpen ) {
+		return true;  // thats ok
+	}
+
+	if ( error || ifErrs ) {
+		NetLibClose( NetRefnum, false );
+		return false;
+	}
+
+	return true;
+}
+
+void initNetwork(){
+
+	NetSocketAddrINType destAddr;
+	char nm[30];
+	network_=false;
+
+	if ( ! CheckForNetwork() )
+		return;
+
+	netSocket = NetLibSocketOpen( NetRefnum,        // Network library
+				      netSocketAddrINET,   // Address domain
+				      netSocketTypeStream, // Socket type
+				      netSocketProtoIPTCP, // Protocol
+				      -1,                  // Timeout
+				      &error               // Error result
+				      );
+	if ( netSocket == -1 ) {
+		return;
+	}
+
+	MemSet(&destAddr, sizeof(destAddr), 0);
+	destAddr.family = netSocketAddrINET; // This should match the second argument to NetLibSocketOpen
+	destAddr.port = 1111;
+	destAddr.addr = NetLibAddrAToIN(NetRefnum, "192.168.1.127");
+
+
+	if ( -1 == NetLibSocketConnect(NetRefnum,                  // Network library
+				       netSocket,                        // Socket reference
+				       (NetSocketAddrType*)&destAddr, // Destination address
+				       sizeof(destAddr),              // Length of destAddr
+				       1,                            // Timeout
+				       &error                         // Error result
+				       ) 
+	     ){
+
+
+		return;
+	}
+
+
+	DlkGetSyncInfo( NULL,NULL,NULL,nm,NULL,NULL );
+	StrPrintF (msg, "%s\n",nm);
+	NetLibSend ( NetRefnum, netSocket, msg, StrLen(msg), 0, 0, 0, 5, &error );
+	network_=true;
+}
+
+
+
+
+
+
+
+#if 0
+static void SendTCP(void)
+{
+   UInt16 ifErrs;
+   NetSocketRef socket;
+   Int16 result;
+   NetSocketAddrINType destAddr;
+   const UInt16 bufLen = 15;
+   UInt16 sentBytes = 0;
+   NetIPAddr ip;
+   char buf[15] = "Hello NetLib!\n";
+
+
+   // Find the network library
+
+   ip=NetLibAddrAToIN(NetRefnum, "192.168.1.127");
+
+   ShowResult("MainSysLibFindResult", error);
+   if (error) return;
+
+   // Get and validate the destination
+//    if (!GetAddr(NetRefnum, &gPrefs.addr, &gPrefs.port)) {
+//       FrmAlert(InvalidDestAlert);
+//       return;
+//    }
+
+   // Open the network library
+   ShowResult("MainNetLibOpenResultLabel", PROCESSING_RESULT);
+   ShowResult("MainNetLibOpenIFResultLabel", PROCESSING_RESULT);
+   error = NetLibOpen(NetRefnum, &ifErrs);
+   ShowResult("MainNetLibOpenResultLabel", error);
+   ShowResult("MainNetLibOpenIFResultLabel", ifErrs);
+
+   if (ifErrs || (error && error != netErrAlreadyOpen)) goto CloseNetLib;
+
+   // Open a socket
+   ShowResult("MainNetLibSocketOpenResult", PROCESSING_RESULT);
+   socket = NetLibSocketOpen(NetRefnum,        // Network library
+                             netSocketAddrINET,   // Address domain
+                             netSocketTypeStream, // Socket type
+                             netSocketProtoIPTCP, // Protocol
+                             -1,                  // Timeout
+                             &error               // Error result
+                             );
+   ShowResult("MainNetLibSocketOpenResult", error);
+   if (error) goto CloseNetLib;
+
+   // Connect the socket to its destination
+   MemSet(&destAddr, sizeof(destAddr), 0);
+   destAddr.family = netSocketAddrINET; // This should match the second argument to NetLibSocketOpen
+   destAddr.port = 1111;
+   destAddr.addr = ip;
+   error = 0;
+   ShowResult("MainNetLibSocketConnectResult", PROCESSING_RESULT);
+   result = NetLibSocketConnect(NetRefnum,                  // Network library
+                                socket,                        // Socket reference
+                                (NetSocketAddrType*)&destAddr, // Destination address
+                                sizeof(destAddr),              // Length of destAddr
+                                -1,                            // Timeout
+                                &error                         // Error result
+                                );
+   if (result == -1) {
+      ShowResult("MainNetLibSocketConnectResult", error);
+      goto CloseSocket;
+   } else {
+      ShowResult("MainNetLibSocketConnectResult", 0);
+   }
+
+   // Send data
+   ShowResult("MainBytesSentResult", PROCESSING_RESULT);
+   while (sentBytes < bufLen) {
+      ShowResult("MainNetLibSendResult", PROCESSING_RESULT);
+      result = NetLibSend (NetRefnum,       // Network library
+                           socket,             // Socket reference
+                           buf + sentBytes,    // Buffer to send
+                           bufLen - sentBytes, // Bytes to send from buffer
+                           0,                  // Flags
+                           NULL,               // Destination address -- does not apply to TCP sockets
+                           0,                  // Length of destination address
+                           -1,                 // Timeout
+                           &error              // Error result
+                           );
+      if (result == -1) {
+         ShowResult("MainNetLibSendResult", error);
+         goto CloseSocket;
+      }
+      sentBytes += result;
+      ShowResult("MainBytesSentResult", sentBytes);
+   }
+   ShowResult("MainNetLibSendResult", 0);
+
+   // Close the socket
+ CloseSocket:
+   ShowResult("MainNetLibSocketCloseResult", PROCESSING_RESULT);
+   result = NetLibSocketClose (NetRefnum, // Network Library
+                               socket,       // Socket reference
+                               -1,           // Timeout
+                               &error        // Error result
+                               );
+   if (result == -1) {
+      ShowResult("MainNetLibSocketCloseResult", error);
+   } else {
+      ShowResult("MainNetLibSocketCloseResult", 0);
+   }
+
+   // Close the network library
+
+ CloseNetLib:
+   ShowResult("MainNetLibCloseResult", PROCESSING_RESULT);
+   error = NetLibClose(NetRefnum, false);
+   ShowResult("MainNetLibCloseResult", error);
+}
+
+#endif
