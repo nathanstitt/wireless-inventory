@@ -36,7 +36,7 @@ $skinny->{"name"}="InventoryDB";
 
 open ( FILE,  ">$dir/dump.csv" );
 
-
+my $id=0;
 
 for my $recno ( 0 .. $table->last_record()) {
     my %rec = $table->get_record_as_hash($recno) or die $table->errstr();
@@ -53,7 +53,8 @@ for my $recno ( 0 .. $table->last_record()) {
 
     $rec{'ONHAND'}=0 if ! $rec{'ONHAND'};
 
-    $sth->execute( $recno,  $rec{'ONHAND'}, 0, $rec{'ITEM'}, $rec{'DESCRIP2'}, $rec{'COST'} );
+    $sth->execute( $id++,  $rec{'ONHAND'}, 0, $rec{'ITEM'}, $rec{'DESCRIP2'}, $rec{'COST'} );
+
 
     my $record = $skinny->append_Record;
     $record->{'data'}= pack( 'n',0 ) . $rec{'ITEM'} . pack( 'C',0 ) .  $rec{'UNITMEASRE'};

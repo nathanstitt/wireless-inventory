@@ -160,13 +160,10 @@ RefreshNetwork (Boolean reconnectIfDown ) {
 	// reconnectIfDown is true. allUp will contain the
 	// connection status.
 	error = NetLibConnectionRefresh ( NetRefnum, reconnectIfDown, &allUp, &ifErrs );
-													
-	if ( error != 0 )
-	{
+	if ( error != 0 ) {
 		ErrDisplay("Refresh Network Failed");
 	}
-	else if ( ifErrs != 0 )
-	{
+	else if ( ifErrs != 0 ) {
 		StrPrintF (msg, "Refresh Network Err: x%x",ifErrs);
 		ErrDisplay(msg);
 	}
@@ -178,11 +175,8 @@ RefreshNetwork (Boolean reconnectIfDown ) {
 }	
 
 Boolean
-inline is_err( ret ){
-	if ( 0 == ret ){
-		ErrDisplay("lost connection");
-		return true;
-	} else if ( -1 == ret ){
+inline is_err( Int16 ret ){
+	if ( -1 == ret ){
 		switch ( error ){
 		case netErrTimeout:
 			ErrDisplay("Network Timed Out");
@@ -211,39 +205,37 @@ inline is_err( ret ){
 }
 
 Boolean
-SetRecordFromNet( DBRecordType *rec, UInt16 index ){
-	UInt16 ret=0;
+SetRecordFromNet( DBRecordType *rec ){
 	UInt16 sent=0;
 
 	if ( ! RefreshNetwork( true ) ){
 		return 0;
 	}
-	sent=NetLibSend ( NetRefnum, netSocket, &index, 2, 0, 0, 0, -1, &error );
+
+	sent=NetLibSend( NetRefnum, netSocket, &(rec->index), 2, 0, 0, 0, 200, &error );
+
 	if ( -1 == sent ){
 		ErrAlert( error );
 		return false;
 	}
-	if ( ! sent ) {
-		ErrDisplay("lost connection");
-		return false;
-	}
 	if ( sent != 2 ){
 		ErrDisplay("didn't send all");
-	}
-	if ( is_err(  NetLibReceive( NetRefnum, netSocket, &(rec->qty), 2, 0, 0, 0, 3, &error ) ) ){
 		return false;
 	}
-	if ( is_err( NetLibReceive( NetRefnum, netSocket, &(rec->desc), MAX_DB_REC_DESC, 0, 0, 0, 3, &error ) ) ){
+	if ( is_err(  NetLibReceive( NetRefnum, netSocket, &(rec->qty), 2, 0, 0, 0, 200, &error ) ) ){
 		return false;
 	}
-	return ret;
+	if ( is_err( NetLibReceive( NetRefnum, netSocket, &(rec->desc), MAX_DB_REC_DESC, 0, 0, 0, 200, &error ) ) ){
+		return false;
+	}
+	return true;
 }
 
 
 
 Boolean
 SendQty( UInt16 index, UInt16 qty ){
-	char m[5];
+	char m[4];
 	Int16 sent=0;
 	if ( ! network_capable() ) {
 		return false;
@@ -253,8 +245,7 @@ SendQty( UInt16 index, UInt16 qty ){
 	}
 	MemMove( &m[0], &index, 2 );
 	MemMove( &m[2], &qty, 2 );
-	m[4]='\n';
-	sent=NetLibSend ( NetRefnum, netSocket, &m, 4, 0, 0, 0, -1, &error );
+	sent=NetLibSend ( NetRefnum, netSocket, &m, 4, 0, 0, 0, 150, &error );
 	return ( 5 == sent );
 }
 
@@ -289,7 +280,7 @@ void stopNetwork(){
 	if ( network_capable() ) {
 		if ( -1 == NetLibSocketClose( NetRefnum, // Network Library
 					       netSocket,       // Socket reference
-					       -1,           // Timeout
+					       100,           // Timeout
 					       &error        // Error result
 					       )
 		     ){
@@ -328,14 +319,16 @@ void initNetwork(){
 	char nm[30];
 	network_=false;
 
-	if ( ! CheckForNetwork() )
+	if ( ! CheckForNetwork() ) {
 		return;
+		
+	}
 
 	netSocket = NetLibSocketOpen( NetRefnum,        // Network library
 				      netSocketAddrINET,   // Address domain
 				      netSocketTypeStream, // Socket type
 				      netSocketProtoIPTCP, // Protocol
-				      -1,                  // Timeout
+				      100,                  // Timeout
 				      &error               // Error result
 				      );
 	if ( netSocket == -1 ) {
@@ -345,146 +338,23 @@ void initNetwork(){
 	MemSet(&destAddr, sizeof(destAddr), 0);
 	destAddr.family = netSocketAddrINET; // This should match the second argument to NetLibSocketOpen
 	destAddr.port = 1111;
-	destAddr.addr = NetLibAddrAToIN(NetRefnum, "192.168.1.127");
+	destAddr.addr = NetLibAddrAToIN(NetRefnum, "192.168.0.1");
 
 
 	if ( -1 == NetLibSocketConnect(NetRefnum,                  // Network library
 				       netSocket,                        // Socket reference
 				       (NetSocketAddrType*)&destAddr, // Destination address
 				       sizeof(destAddr),              // Length of destAddr
-				       1,                            // Timeout
+				       200,                            // Timeout
 				       &error                         // Error result
 				       ) 
 	     ){
-
-
 		return;
 	}
 
 
 	DlkGetSyncInfo( NULL,NULL,NULL,nm,NULL,NULL );
 	StrPrintF (msg, "%s\n",nm);
-	NetLibSend ( NetRefnum, netSocket, msg, StrLen(msg), 0, 0, 0, 5, &error );
+	NetLibSend ( NetRefnum, netSocket, msg, StrLen(msg), 0, 0, 0, 100, &error );
 	network_=true;
 }
-
-
-
-
-
-
-
-#if 0
-static void SendTCP(void)
-{
-   UInt16 ifErrs;
-   NetSocketRef socket;
-   Int16 result;
-   NetSocketAddrINType destAddr;
-   const UInt16 bufLen = 15;
-   UInt16 sentBytes = 0;
-   NetIPAddr ip;
-   char buf[15] = "Hello NetLib!\n";
-
-
-   // Find the network library
-
-   ip=NetLibAddrAToIN(NetRefnum, "192.168.1.127");
-
-   ShowResult("MainSysLibFindResult", error);
-   if (error) return;
-
-   // Get and validate the destination
-//    if (!GetAddr(NetRefnum, &gPrefs.addr, &gPrefs.port)) {
-//       FrmAlert(InvalidDestAlert);
-//       return;
-//    }
-
-   // Open the network library
-   ShowResult("MainNetLibOpenResultLabel", PROCESSING_RESULT);
-   ShowResult("MainNetLibOpenIFResultLabel", PROCESSING_RESULT);
-   error = NetLibOpen(NetRefnum, &ifErrs);
-   ShowResult("MainNetLibOpenResultLabel", error);
-   ShowResult("MainNetLibOpenIFResultLabel", ifErrs);
-
-   if (ifErrs || (error && error != netErrAlreadyOpen)) goto CloseNetLib;
-
-   // Open a socket
-   ShowResult("MainNetLibSocketOpenResult", PROCESSING_RESULT);
-   socket = NetLibSocketOpen(NetRefnum,        // Network library
-                             netSocketAddrINET,   // Address domain
-                             netSocketTypeStream, // Socket type
-                             netSocketProtoIPTCP, // Protocol
-                             -1,                  // Timeout
-                             &error               // Error result
-                             );
-   ShowResult("MainNetLibSocketOpenResult", error);
-   if (error) goto CloseNetLib;
-
-   // Connect the socket to its destination
-   MemSet(&destAddr, sizeof(destAddr), 0);
-   destAddr.family = netSocketAddrINET; // This should match the second argument to NetLibSocketOpen
-   destAddr.port = 1111;
-   destAddr.addr = ip;
-   error = 0;
-   ShowResult("MainNetLibSocketConnectResult", PROCESSING_RESULT);
-   result = NetLibSocketConnect(NetRefnum,                  // Network library
-                                socket,                        // Socket reference
-                                (NetSocketAddrType*)&destAddr, // Destination address
-                                sizeof(destAddr),              // Length of destAddr
-                                -1,                            // Timeout
-                                &error                         // Error result
-                                );
-   if (result == -1) {
-      ShowResult("MainNetLibSocketConnectResult", error);
-      goto CloseSocket;
-   } else {
-      ShowResult("MainNetLibSocketConnectResult", 0);
-   }
-
-   // Send data
-   ShowResult("MainBytesSentResult", PROCESSING_RESULT);
-   while (sentBytes < bufLen) {
-      ShowResult("MainNetLibSendResult", PROCESSING_RESULT);
-      result = NetLibSend (NetRefnum,       // Network library
-                           socket,             // Socket reference
-                           buf + sentBytes,    // Buffer to send
-                           bufLen - sentBytes, // Bytes to send from buffer
-                           0,                  // Flags
-                           NULL,               // Destination address -- does not apply to TCP sockets
-                           0,                  // Length of destination address
-                           -1,                 // Timeout
-                           &error              // Error result
-                           );
-      if (result == -1) {
-         ShowResult("MainNetLibSendResult", error);
-         goto CloseSocket;
-      }
-      sentBytes += result;
-      ShowResult("MainBytesSentResult", sentBytes);
-   }
-   ShowResult("MainNetLibSendResult", 0);
-
-   // Close the socket
- CloseSocket:
-   ShowResult("MainNetLibSocketCloseResult", PROCESSING_RESULT);
-   result = NetLibSocketClose (NetRefnum, // Network Library
-                               socket,       // Socket reference
-                               -1,           // Timeout
-                               &error        // Error result
-                               );
-   if (result == -1) {
-      ShowResult("MainNetLibSocketCloseResult", error);
-   } else {
-      ShowResult("MainNetLibSocketCloseResult", 0);
-   }
-
-   // Close the network library
-
- CloseNetLib:
-   ShowResult("MainNetLibCloseResult", PROCESSING_RESULT);
-   error = NetLibClose(NetRefnum, false);
-   ShowResult("MainNetLibCloseResult", error);
-}
-
-#endif

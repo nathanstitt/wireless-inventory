@@ -37,7 +37,7 @@ extern "C" {
 	Boolean inline network_capable();
 	UInt16 GetQty( UInt16 index );
 	Boolean SendQty( UInt16 index, UInt16 qty );
-	Boolean SetRecordFromNet( DBRecordType *rec, UInt16 index );
+	Boolean SetRecordFromNet( DBRecordType *rec );
 
 #ifdef __cplusplus
 }

@@ -93,17 +93,26 @@ static Boolean SelectRecord( UInt16 index, Boolean set_input )
 	char qty[5];
 	SaveRecord();
 
+
+
 	if ( ( recH = (MemHandle)DmQueryRecord(db, index) ) ) {
 		rec = ( begin = MemHandleLock ( recH ) )+2;
 
 		CurrentRecord.index=index;
 
+
+
 		StrNCopy( CurrentRecord.code, rec, MAX_DB_REC_CODE );
 		rec+=StrLen( CurrentRecord.code )+1;
 		StrNCopy( CurrentRecord.um, rec, MAX_DB_REC_UM );
 
+
 		if ( network_capable() ){
-			SetRecordFromNet( &CurrentRecord, index );
+			if ( ! SetRecordFromNet( &CurrentRecord ) ){
+				CurrentRecord.valid=false;
+				MemHandleUnlock( recH );
+				return false;
+			}
 		} else {
 			((char*)&CurrentRecord.qty)[0] = begin[0];
 			((char*)&CurrentRecord.qty)[1] = begin[1];
@@ -298,7 +307,6 @@ Boolean SaveRecord(){
 		if ( network_capable() ){
 			SendQty( CurrentRecord.index, new_qty );
 		} else {
-
 			rec = DmGetRecord( db, CurrentRecord.index );
 			if ( ! rec )
 				return false;
@@ -311,7 +319,6 @@ Boolean SaveRecord(){
 			DmReleaseRecord(db, CurrentRecord.index, false);
 		}
 	}
-
 	return true;
 }
 
@@ -478,6 +485,8 @@ static Boolean MainFormHandleEvent(EventPtr event)
 		};
 	} else if ( event->eType ==  lstSelectEvent){
 		SelectRecord( event->data.lstSelect.selection,true );
+		FrmSetFocus(  FrmGetActiveForm() ,
+			      FrmGetObjectIndex( FrmGetActiveForm(), ItemQtyField ) );
 	} else if ( event->eType == menuEvent ) {
 			handled = MainFormDoCommand(event->data.menu.itemID);
 	} else if ( event->eType == frmOpenEvent ) {
