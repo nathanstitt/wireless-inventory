@@ -17,7 +17,7 @@ use DBD::Pg qw(:pg_types);
 
 my $dbh = DBI->connect("dbi:Pg:dbname=allmed", "allmed", "", {AutoCommit => 1});
 $dbh->do("delete from inventory_count");
-my $sth = $dbh->prepare("insert into inventory_count( id, sbt_qty, qty, code, descrip, cost ) values (  ?, ?, ?, ?, ?, ? )");
+my $sth = $dbh->prepare("insert into inventory_count( id, sbt_qty, qty, code, um, descrip, cost ) values (  ?, ?, ?, ?, ?, ?, ? )");
 
 my $dir = ".";
 my $MAX_NUMBER_WORDS=255; #65535;
@@ -37,34 +37,31 @@ $skinny->{"name"}="InventoryDB";
 open ( FILE,  ">$dir/dump.csv" );
 
 my $id=0;
-
+my @items=();
 for my $recno ( 0 .. $table->last_record()) {
     my %rec = $table->get_record_as_hash($recno) or die $table->errstr();
-    $rec{'ITEM'} =~ s/^\s+//;
     next if ( $rec{'ITEM'} !~ /\w/ || $rec{'COST'} !~ /\d/ || $rec{'ITEM'} =~ /^\_|^MISC/ );
-
     # exclude SS/X'ed items that we haven't sold since 2001
     if ( $rec{'ISBN'}=~m/X/ && $rec{'ONHAND'} == 0 && $rec{'SEQ'}!~/S/ && $rec{'SEQ'}!~/SS/ ) {
-        $rec{'ISBN'}=~m#\d+/\d+/(\d\d)#;
+       $rec{'ISBN'}=~m#\d+/\d+/(\d\d)#;
         if ( $1 && ( ( $1 <= 99 && $1 > 20 ) || $1 <= 1 ) )  {
             next;
         }
     }
-
     $rec{'ONHAND'}=0 if ! $rec{'ONHAND'};
+    $rec{'ITEM'} =~ s/^\s+//;
+    push( @items, { 'item'=>uc($rec{'ITEM'}) , 'descrip'=> $rec{'DESCRIP2'} , 'um'=>$rec{'UNITMEASRE'}, 'qty'=> $rec{'ONHAND'},'cost'=>$rec{'COST'} } );
+}
 
-    $sth->execute( $id++,  $rec{'ONHAND'}, 0, $rec{'ITEM'}, $rec{'DESCRIP2'}, $rec{'COST'} );
-
-
+foreach my $rec (  sort { $a->{'item'} cmp $b->{'item'} } @items ) {
+    $sth->execute( $id++,  $rec->{'qty'}, 0, $rec->{'item'}, $rec->{'um'}, $rec->{'descrip'}, $rec->{'cost'} );
     my $record = $skinny->append_Record;
-    $record->{'data'}= pack( 'n',0 ) . $rec{'ITEM'} . pack( 'C',0 ) .  $rec{'UNITMEASRE'};
+    $record->{'data'}= pack( 'n',0 ) . $rec->{'item'} . pack( 'C',0 ) .  $rec->{'um'};
 
     $record = $fat->append_Record;
-    $record->{'data'}=pack( 'n',0 ). $rec{'ITEM'} . pack( 'C',0 ) . $rec{'UNITMEASRE'} . pack( 'C',0 ) . $rec{'DESCRIP2'};
+    $record->{'data'}=pack( 'n',0 ). $rec->{'item'} . pack( 'C',0 ) . $rec->{'um'} . pack( 'C',0 ) . $rec->{'descrip'};
 
-    print FILE $rec{'ITEM'} . '|' . $rec{'UNITMEASRE'} . '|' . $rec{'DESCRIP2'} . "\n";
-
-#    push( @items, { 'item'=>uc($rec{'ITEM'}) , 'descrip'=> $rec{'DESCRIP2'} , 'um'=>$rec{'UNITMEASRE'}, 'qty'=> $rec{'ONHAND'},'cost'=>$rec{'COST'} } );
+   print FILE $rec->{'item'} . '|' . $rec->{'um'} . '|' . $rec->{'descrip'} . "\n";
 }
 
 
