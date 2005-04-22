@@ -12,7 +12,7 @@ BEGIN
     BUTTON "Find" ID FindButton AT ( 115 17 36 12 ) 
 	USABLE FRAME FONT 0
     LIST "" ID ListBoxCtrl AT (9 PREVBOTTOM 95 1) VISIBLEITEMS 4 USABLE
-    LABEL "Ver 1.4" ID VersionLabel AT ( PrevRight+3 PrevTop+5 )
+    LABEL "Ver 1.5" ID VersionLabel AT ( PrevRight+3 PrevTop+5 )
     LABEL "LONGS STRING LONGER THAN LONG" ID DevIdLabel AT ( PrevLeft PrevBottom )
     BUTTON "-" ID QtyMinusButton AT ( 10 80 AUTO AUTO)
     LABEL "Qty" ID ItemQtyLabel AT( PrevRight+10 75 ) FONT 0

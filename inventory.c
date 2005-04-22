@@ -213,9 +213,9 @@ FindRecord( char *code ){
 	if ( ret ){
 		SelectRecord( mid, false );
 	} else {
-		LstSetSelection( ItemsList, mid );
 		CurrentRecord.index=mid;
 	}
+	LstSetSelection( ItemsList, mid );
 	return ret;
 }
 
@@ -306,18 +306,17 @@ Boolean SaveRecord(){
 		CurrentRecord.qty=new_qty;
 		if ( network_capable() ){
 			SendQty( CurrentRecord.index, new_qty );
-		} else {
-			rec = DmGetRecord( db, CurrentRecord.index );
-			if ( ! rec )
-				return false;
-			recPtr = MemHandleLock(rec);
-			err = DmWrite( recPtr, 0, &(CurrentRecord.qty) , 2 );
-			if ( err != errNone ){
-				ErrAlert( err );
-			}
-			MemHandleUnlock(rec);
-			DmReleaseRecord(db, CurrentRecord.index, false);
 		}
+		rec = DmGetRecord( db, CurrentRecord.index );
+		if ( ! rec )
+			return false;
+		recPtr = MemHandleLock(rec);
+		err = DmWrite( recPtr, 0, &(CurrentRecord.qty) , 2 );
+		if ( err != errNone ){
+			ErrAlert( err );
+		}
+		MemHandleUnlock(rec);
+		DmReleaseRecord(db, CurrentRecord.index, false);
 	}
 	return true;
 }
